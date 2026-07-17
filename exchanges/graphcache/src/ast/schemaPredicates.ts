@@ -12,6 +12,7 @@ import type {
   UpdatesConfig,
   ResolverConfig,
   OptimisticMutationConfig,
+  MergeConfig,
   Logger,
 } from '../types';
 
@@ -273,6 +274,31 @@ export function expectValidResolversConfig(
           }
         }
       }
+    }
+  }
+}
+
+export function expectValidMergeConfig(
+  schema: SchemaIntrospector,
+  merge: MergeConfig,
+  logger: Logger | undefined
+): void {
+  if (process.env.NODE_ENV === 'production') {
+    return;
+  }
+
+  for (const typename in merge) {
+    // The '*' key is a valid fallback merger and isn't a schema type.
+    if (typename === '*') {
+      continue;
+    } else if (!schema.types!.has(typename)) {
+      warn(
+        'Invalid merge type: The type `' +
+          typename +
+          '` is not an object in the defined schema, but the `merge` config is referencing it.',
+        29,
+        logger
+      );
     }
   }
 }

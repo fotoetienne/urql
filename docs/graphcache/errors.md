@@ -416,3 +416,13 @@ Please make sure that you're not calling `cache.updateQuery`,
 
 When you have a resolver defined on a field you shouln't be combining it with a directive as the directive
 will apply and the resolver will be void.
+
+## (29) Invalid merge type
+
+> Invalid merge type: The type `Todo` is not an object in the defined schema, but the `merge` config is
+> referencing it.
+
+When you pass a `schema` to Graphcache it can check your `merge` config against the schema's types. This
+warning means that a key in your `merge` config doesn't correspond to an object type in your schema, so
+its `RecordMerger` would never run. Check for typos, or remove the entry if the type no longer exists. The
+special `'*'` fallback key is always allowed and isn't checked against the schema.

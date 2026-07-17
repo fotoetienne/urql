@@ -684,6 +684,46 @@ cacheExchange({
 });
 ```
 
+## Merging records on write
+
+`updates` and `resolvers` let you react to and transform data _after_ it's normalized into the cache.
+Sometimes, however, you need to intervene _before_ a record is written, to decide whether an incoming
+version of an entity should replace what's already cached. This is what the `merge` config is for.
+
+`merge` is a map of typenames to `RecordMerger` functions. A merger runs for each keyable entity of a
+query, mutation, or subscription result, right before that entity's fields are written. It receives the
+entity's currently-cached data (`existing`), the incoming data (`incoming`), and an `info` object, and it
+returns one of:
+
+- `false` — reject the incoming record. Nothing is written and the existing record is kept. The parent's
+  link still resolves to this entity, so relations aren't broken.
+- a `Data` object — write this record instead of `incoming` (e.g. a merged record).
+- `true` or any other value — accept `incoming` as-is (the default behavior).
+
+The most common use case is version-based last-writer-wins, so that an out-of-order subscription event or
+a stale paginated result can't clobber newer data:
+
+```js
+cacheExchange({
+  merge: {
+    Post: (existing, incoming) =>
+      !existing || incoming.version > existing.version,
+  },
+});
+```
+
+A special `'*'` key may be used as a fallback merger for any type without its own entry. The `info`
+argument carries the entity's `typename` and `entityKey`, the `operation` kind (`'query'`, `'mutation'`,
+or `'subscription'`) so you can scope your logic, and an `info.readExisting(fieldName)` helper.
+
+`existing` (and `info.readExisting`) read the record **relative to the current write's cache layer**,
+skipping any higher-priority (“in-flight”) layers above it. This is what makes the comparison correct and
+order-independent when multiple results for the same entity are in flight at once. Only scalar record
+fields are reflected on `existing`, not links to other entities.
+
+> **Note:** The `merge` hook never runs for [optimistic updates](#optimistic-updates), so optimistic
+> writes are never rejected and are always applied instantly.
+
 ### Reading on
 
 [On the next page we'll learn about "Schema Awareness".](./schema-awareness.md)

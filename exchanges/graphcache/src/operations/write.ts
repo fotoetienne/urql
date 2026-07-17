@@ -31,6 +31,8 @@ import type {
   Dependencies,
   EntityField,
   OptimisticMutationResolver,
+  RecordMerger,
+  RecordMergeInfo,
 } from '../types';
 
 import { joinKeys, keyOfField } from '../store/keys';
@@ -115,6 +117,10 @@ export const _write = (
     kind,
     error
   );
+
+  // Expose the operation kind so the record merge hook can distinguish query,
+  // mutation, and subscription writes.
+  ctx.operation = operation.operation;
 
   if (process.env.NODE_ENV !== 'production') {
     pushDebugNode(kind, operation);
@@ -231,9 +237,56 @@ const writeSelection = (
       ctx.store.logger
     );
     return;
-  } else if (!isRoot && entityKey) {
+  }
+
+  // Record merge hook: resolve a merger for this entity and capture whether it
+  // already exists *before* we write its `__typename` below (which would
+  // otherwise make every entity look like it already existed). Only keyable,
+  // query-mode, non-optimistic entities are eligible, so root writes and
+  // optimistic updates are never affected. When no `merge` config is set this
+  // is a single cheap lookup and the block below is skipped entirely.
+  let recordMerger: RecordMerger | void = undefined;
+  let mergeExisting: Data | undefined = undefined;
+  if (!isRoot && entityKey && rootField === 'query' && !ctx.optimistic) {
+    recordMerger = ctx.store.merge[typename] || ctx.store.merge['*'];
+    if (
+      recordMerger &&
+      InMemoryData.readLayerRecord(entityKey, '__typename') !== undefined
+    ) {
+      mergeExisting = makeExistingRecord(entityKey, data);
+    }
+  }
+
+  if (!isRoot && entityKey) {
     InMemoryData.writeRecord(entityKey, '__typename', typename);
     InMemoryData.writeType(typename, entityKey);
+  }
+
+  // Invoke the merger now that `__typename` is in place but before any fields
+  // are written. It may reject the incoming record (write nothing and keep the
+  // existing one — the parent link still resolves to this entity's key), or
+  // return a replacement record to be written instead of `data`.
+  if (recordMerger) {
+    const info: RecordMergeInfo = {
+      typename,
+      entityKey: entityKey!,
+      operation: ctx.operation,
+      optimistic: false,
+      readExisting: (fieldName: string): EntityField =>
+        InMemoryData.readLayerRecord(entityKey!, keyOfField(fieldName)),
+    };
+
+    const outcome = recordMerger(mergeExisting, data, info);
+    if (outcome === false) {
+      return;
+    } else if (
+      outcome != null &&
+      outcome !== true &&
+      typeof outcome === 'object' &&
+      outcome !== data
+    ) {
+      data = outcome;
+    }
   }
 
   const updates = ctx.store.updates[typename];
@@ -412,6 +465,29 @@ const writeSelection = (
     // After processing the field, remove the current alias from the path again
     ctx.__internal.path.pop();
   }
+};
+
+/** Builds a lazy, layer-relative view of an entity's currently-cached record.
+ *
+ * @remarks
+ * The returned object mirrors the incoming record's keys, but each field is a
+ * getter that reads the value the current write is layering onto (see
+ * {@link InMemoryData.readLayerRecord}). This is passed to a {@link RecordMerger}
+ * as its `existing` argument so that reads are both lazy (only fields the
+ * merger touches are looked up) and correct under out-of-order/concurrent
+ * writes. Only scalar record fields are reflected, not links to other entities.
+ */
+const makeExistingRecord = (entityKey: string, incoming: Data): Data => {
+  const existing = { __typename: incoming.__typename } as Data;
+  for (const fieldName in incoming) {
+    if (fieldName === '__typename') continue;
+    Object.defineProperty(existing, fieldName, {
+      enumerable: true,
+      configurable: true,
+      get: () => InMemoryData.readLayerRecord(entityKey, keyOfField(fieldName)),
+    });
+  }
+  return existing;
 };
 
 // A pattern to match typenames of types that are likely never keyable

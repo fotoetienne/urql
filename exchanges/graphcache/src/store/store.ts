@@ -17,6 +17,7 @@ import type {
   Entity,
   CacheExchangeOpts,
   DirectivesConfig,
+  MergeConfig,
   Logger,
 } from '../types';
 
@@ -35,6 +36,7 @@ import {
   expectValidUpdatesConfig,
   expectValidResolversConfig,
   expectValidOptimisticMutationsConfig,
+  expectValidMergeConfig,
 } from '../ast';
 
 type DocumentNode = TypedDocumentNode<any, any>;
@@ -53,6 +55,7 @@ export class Store<
   directives: DirectivesConfig;
   resolvers: ResolverConfig;
   updates: UpdatesConfig;
+  merge: MergeConfig;
   optimisticMutations: OptimisticMutationConfig;
   keys: KeyingConfig;
   globalIDs: Set<string> | boolean;
@@ -96,6 +99,7 @@ export class Store<
     }
 
     this.updates = opts.updates || {};
+    this.merge = opts.merge || {};
 
     this.rootFields = {
       query: queryName,
@@ -120,6 +124,7 @@ export class Store<
         this.optimisticMutations,
         this.logger
       );
+      expectValidMergeConfig(this.schema, this.merge, this.logger);
     }
   }
 
