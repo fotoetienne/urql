@@ -38,7 +38,8 @@ export type ErrorCode =
   | 25
   | 26
   | 27
-  | 28;
+  | 28
+  | 29;
 
 type DebugNode = ExecutableDefinitionNode | InlineFragmentNode;
 

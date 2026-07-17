@@ -464,6 +464,53 @@ export const readRecord = (
   return getNode(currentData!.records, entityKey, fieldKey);
 };
 
+/** Reads an entity's record relative to the current write layer.
+ *
+ * @remarks
+ * Unlike {@link readRecord}/`getNode`, which return the top-of-stack value
+ * across _all_ layers, this reads the value the current write is layering on
+ * top of: it scans from the layer this write targets (`currentOptimisticKey`)
+ * downwards to the base, skipping any higher-priority layers above it. When the
+ * write targets the base directly (no layer), only the base is read.
+ *
+ * Reading the top-of-stack value here would be incorrect during out-of-order
+ * and concurrent writes: a newer, higher-priority layer sitting above the
+ * current one would be read as the “existing” value, so a version comparison
+ * would compare against the wrong record (this is the trap behind urql#3526).
+ * By anchoring the read to the current layer we get commutative, order-
+ * independent behaviour, which is what the record merge hook relies on.
+ */
+export const readLayerRecord = (
+  entityKey: string,
+  fieldKey: string
+): EntityField => {
+  if (currentOptimisticKey) {
+    const order = currentData!.optimisticOrder;
+    let reached = false;
+    for (let i = 0, l = order.length; i < l; i++) {
+      const layerKey = order[i];
+      // Skip higher-priority layers until we reach our own; from there on we
+      // read our own layer and every lower-priority layer below it.
+      if (!reached) {
+        if (layerKey !== currentOptimisticKey) continue;
+        reached = true;
+      }
+      const layer = currentData!.records.optimistic.get(layerKey);
+      let node: Dict<EntityField | undefined> | undefined;
+      if (
+        layer !== undefined &&
+        (node = layer.get(entityKey)) !== undefined &&
+        fieldKey in node
+      ) {
+        return node[fieldKey];
+      }
+    }
+  }
+
+  const node = currentData!.records.base.get(entityKey);
+  return node !== undefined ? node[fieldKey] : undefined;
+};
+
 /** Reads an entity's link from data */
 export const readLink = (
   entityKey: string,

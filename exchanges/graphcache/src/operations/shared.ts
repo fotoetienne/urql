@@ -54,6 +54,9 @@ export interface Context {
   partial: boolean;
   hasNext: boolean;
   optimistic: boolean;
+  /** The GraphQL operation kind this context is writing or reading for.
+   * Defaults to `'query'` and is set to the operation's kind during writes. */
+  operation: 'query' | 'mutation' | 'subscription';
   __internal: {
     path: Array<string | number>;
     errorMap: { [path: string]: ErrorLike } | undefined;
@@ -91,6 +94,7 @@ export const makeContext = (
     partial: false,
     hasNext: false,
     optimistic: currentOptimistic,
+    operation: 'query',
     __internal: {
       path: [],
       errorMap: undefined,
